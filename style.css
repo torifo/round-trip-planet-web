@@ -11,7 +11,8 @@ a { color: var(--ink); text-decoration-thickness: 2px; text-decoration-color: va
 .skip { position: fixed; z-index: 9; top: 8px; left: 8px; padding: 10px 16px; background: var(--paper); translate: 0 -200%; }
 .skip:focus { translate: 0; }
 
-#sky { position: fixed; inset: 0; width: 100%; height: 100%; }
+#sky, #air { position: fixed; inset: 0; width: 100%; height: 100%; }
+#air { pointer-events: none; }
 .star { position: fixed; left: 0; top: 0; width: 0; height: 0; will-change: transform; }
 #disc path { stroke: var(--ink); stroke-width: .5; }
 .month { position: fixed; left: -32px; top: -32px; z-index: 1; width: 64px; height: 64px; display: grid; place-items: center; border-radius: 50%; background: var(--c); color: var(--n); font-size: 21px; line-height: 1; will-change: transform; }
@@ -67,10 +68,11 @@ main { position: relative; }
 .js .whole h1 { font-size: calc(var(--in) * .34); line-height: 1.2; }
 .js .whole h2 { font-size: calc(var(--in) * .24); }
 .js .whole p { line-height: 1.65; } .js .whole p + p { margin-top: 12px; }
-html:not(.js) :is(.menu, .cue, #track, #sky) { display: none; }
+html:not(.js) :is(.menu, .cue, #track, #sky, #air) { display: none; }
 html:not(.js) .star { position: relative; display: block; width: 100%; height: min(100vw, 700px); overflow: hidden; }
 html:not(.js) .star > * { --d: min(100vw, 700px); translate: 50vw min(50vw, 350px); }
 
+@media (prefers-reduced-motion: reduce) { .part, .part.down { transition: none; } }
 @media (max-width: 760px) {
   .menu { top: 4px; }
   .js .stop h2 { font-size: 19px; }

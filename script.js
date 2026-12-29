@@ -44,16 +44,16 @@
     if (wait) await new Promise((r) => setTimeout(r, wait));
     if (me !== turn[i]) return;
     const old = star.querySelectorAll(`.part[data-i="${i}"]`);
-    img.dataset.i = i; $('disc').before(img); img.offsetWidth; img.classList.remove('down');
+    img.dataset.i = i; AIR.plant(i, t.air); $('disc').before(img); img.offsetWidth; img.classList.remove('down'); wake();
     old.forEach((o) => { o.classList.add('down'); setTimeout(() => o.remove(), calm.matches ? 0 : 300); });
   };
-  const choose = (list, quiet) => {
+  const choose = (list) => {
     let k = 0;
-    list.forEach((t, i) => { if (t === now[i]) return; now[i] = t; seen[i].add(t.id); write(i); plant(i, calm.matches ? 0 : 90 * k++); });
+    list.forEach((t, i) => { if (t === now[i]) return; now[i] = t; seen[i].add(t.id); write(i); AIR.plant(i); plant(i, calm.matches ? 0 : 90 * k); k++; });
     if (!k) return;
     history.replaceState(null, '', `?t=${now.map((t) => t.id).join('_')}${location.hash}`);
-    if (!quiet) $('said').textContent = `${now.map((t, i) => `${SEASON[i]}は${t.place}`).join('、')}にしました。`;
-    wake();
+    $('said').textContent = `${now.map((t, i) => `${SEASON[i]}は${t.place}`).join('、')}にしました。`;
+    touch();
   };
   // おまかせ：まだ出ていない旅から選ぶ。全部出たら、はじめから
   const omakase = () => choose(by.map((all, i) => {
@@ -78,17 +78,15 @@
   $('omakase-row').append(el('button', { type: 'button', className: 'btn', textContent: 'おまかせ', onclick: omakase }));
   document.body.append(el('p', { className: 'sr', id: 'said', role: 'status' }));
   $('again').textContent = 'ちがう旅でもう 1 周';
-  star.querySelectorAll('.part').forEach((o, i) => { o.dataset.i = i; if (now[i].id !== first[i]) { o.remove(); plant(i, 0); } });
+  star.querySelectorAll('.part').forEach((o, i) => { o.dataset.i = i; if (now[i].id !== first[i]) { o.remove(); plant(i, 0); } else AIR.plant(i, now[i].air); });
   now.forEach((_, i) => write(i));
 
   // ---------- 大きさ ----------
-  const sky = $('sky'), g = sky.getContext('2d');
-  const rnd = ((a) => () => (a = (a * 16807) % 2147483647) / 2147483647)(46);
-  const bits = Array.from({ length: 110 }, () => [rnd(), rnd(), rnd(), rnd()]);
+  const sky = $('sky'), g = sky.getContext('2d'), air = $('air'), g2 = air.getContext('2d'), layers = [g, g2];
   let W, H, VH, dpr, shape = '', N, F;
-  const size = () => {
+  const layout = () => {
     W = innerWidth; H = innerHeight; dpr = Math.min(2, devicePixelRatio || 1);
-    sky.width = W * dpr; sky.height = H * dpr;
+    sky.width = air.width = W * dpr; sky.height = air.height = H * dpr;
     const key = `${W} ${$('small').offsetHeight}`;
     if (key === shape) return;           // アドレス欄が動いただけなら、組み直さない
     shape = key; VH = $('small').offsetHeight;
@@ -108,78 +106,98 @@
   const angle = (s) => { const i = Math.min(last - 1, Math.floor(s)), u = s - i, from = i === 0 ? 45 : -90 * (i - 1), to = i === last - 1 ? -315 : -90 * i; return mix(from, to, .86 * smooth(u) + .14 * u); };
 
   // ---------- 空：四つの季節の色に塗り分けて、星と一緒に回す ----------
-  const paint = (s, p, a) => {
-    const cx = W / 2, far = W + H * 2 + N.r;
+  const paint = (p, a, still) => {
+    const cx = W / 2, far = W + H * 2 + N.r, near = p.z > .35;
+    // 横長の画面では、季節の字が山の頂と重ならないように左へずらす
+    const small = W < VH * 1.15, lean = small ? 0 : 26 * rad, R = (p.y - N.arc * (small ? .43 : .4)) / Math.cos(lean), unit = N.r * p.k / 100;
+    const view = { x: cx * dpr, y: p.y * dpr, k: unit * dpr, a, top: mix(150, 215, p.z), spread: mix(1, Math.min(1, W / VH), p.z), letter: near, menu: near && { h: (p.y - 33) / unit, w: 130 / unit, r: 60 / unit }, still };
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     for (let i = 0; i < 4; i++) {
       const b = (a + i * 90 - 135) * rad; g.fillStyle = SKY[i];
       g.beginPath(); g.moveTo(cx, p.y); g.lineTo(cx + Math.cos(b) * far, p.y + Math.sin(b) * far); g.lineTo(cx + Math.cos(b + 45.3 * rad) * far * 1.42, p.y + Math.sin(b + 45.3 * rad) * far * 1.42); g.lineTo(cx + Math.cos(b + 90.6 * rad) * far, p.y + Math.sin(b + 90.6 * rad) * far); g.fill();
     }
-    // 季節の字：景色のうしろに大きく刷る
-    if (p.z > .35) {
-      // 横長の画面では、山の頂と重ならないように左へずらして、字はまっすぐ立てる
-      const small = W < VH * 1.15, lean = small ? 0 : 26 * rad, px = Math.min(N.arc * .7, W * .56), R = (p.y - N.arc * (small ? .43 : .4)) / Math.cos(lean);
-      g.font = `400 ${px}px "Dela Gothic One", "Hiragino Kaku Gothic StdN", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-      for (let i = 0; i < 4; i++) { const t = (a + i * 90) * rad; if (Math.cos(t) < .3) continue; g.save(); g.translate(cx, p.y); g.rotate(t - lean); g.translate(0, -R); g.rotate(lean); g.globalAlpha = smooth((p.z - .35) / .5); g.fillStyle = INK[i]; g.fillText(SEASON[i], 0, 0); g.restore(); }
+    AIR.draw(0, g, view);
+    // 白い円と季節の字には、手前の絵を重ねない
+    g2.clearRect(0, 0, air.width, air.height); g2.save(); g2.beginPath();
+    g2.rect(0, 0, air.width, air.height); g2.moveTo(view.x + 91.5 * view.k, view.y); g2.arc(view.x, view.y, 91.5 * view.k, 0, 2 * Math.PI); g2.clip('evenodd');
+    AIR.draw(2, g2, view); g2.restore();
+    if (near) {
+      g2.save(); g2.globalCompositeOperation = 'destination-out';
+      for (const ctx of layers) {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        for (let i = 0; i < 4; i++) {
+          const t = (a + i * 90) * rad; if (Math.cos(t) < .3) continue;
+          ctx.save(); ctx.translate(cx, p.y); ctx.rotate(t - lean); ctx.translate(0, -R); ctx.rotate(lean);
+          ctx.globalAlpha = smooth((p.z - .35) / .5); ctx.fillStyle = INK[i]; ctx.fillText(SEASON[i], 0, 0); ctx.restore();
+        }
+      }
+      g2.restore();
     }
-    // 花びら・落ち葉・雪。スクロールの位置だけで決まるので、止めれば止まる
-    for (let i = 0; i < 4; i++) {
-      const air = now[i].air, v = 1 - smooth((Math.abs(s - i - 1) - .25) / .4); if (!air || v <= 0) continue;
-      bits.forEach(([q, b, c, d], n) => {
-        if (n >= (air === 'snow' ? 90 : 34)) return;
-        const y = ((b + s * (1.1 + c)) % 1) * 1.1 - .05, x = ((q - s * (.25 + d * .4) + 8) % 1) * 1.1 - .05;
-        g.save(); g.translate(x * W, y * H); g.globalAlpha = v;
-        if (air === 'snow') { g.fillStyle = PAPER; g.beginPath(); g.arc(0, 0, 2 + d * 4, 0, 7); g.fill(); }
-        else { const w = 5 + d * 5; g.rotate(q * 6 + s * (4 + c * 9)); g.fillStyle = air === 'leaf' ? (c > .5 ? '#d8432e' : '#f08214') : (c > .45 ? PAPER : '#ff5280'); g.beginPath(); g.moveTo(-w, 0); g.quadraticCurveTo(0, -w * .9, w, 0); g.quadraticCurveTo(0, w * .9, -w, 0); g.fill(); }
-        g.restore();
-      });
-    }
-    g.globalAlpha = 1;
+    AIR.draw(1, g, view);
   };
 
   // ---------- 1 コマ ----------
   const maxScroll = () => root.scrollHeight - innerHeight;
   const goal = () => clamp(scrollY / (maxScroll() || 1)) * last;
   const goTo = (i, behavior) => scrollTo({ top: maxScroll() * i / last, behavior: calm.matches ? 'auto' : behavior });
-  let pos = 0, before = 0, busy = false;
+  let pos = 0, before = 0, raf = 0, settled = false, was, until = 0;
   const frame = (t) => {
-    const dt = Math.min(.05, (t - before) / 1000 || .016); before = t;
+    raf = 0;
+    if (settled && t >= until) return;
+    if (settled && t - before < 32) { raf = requestAnimationFrame(frame); return; }
+    const dt = before ? clamp((t - before) / 1000, 0, .05) : 1 / 60; before = t;
     const to = goal();
     pos = calm.matches || Math.abs(to - pos) < .0004 ? to : pos + (to - pos) * (1 - Math.exp(-dt * 5.5));
     const s = calm.matches ? Math.round(pos) : pos, p = place(s), a = angle(s);
-    star.style.transform = `translate(${(W / 2).toFixed(1)}px, ${p.y.toFixed(1)}px) rotate(${a.toFixed(3)}deg) scale(${p.k.toFixed(4)})`;
-    root.classList.toggle('away', p.z > .12); $('cue').classList.toggle('off', s > .06);
-    paint(s, p, a);
-    months.forEach((m, i) => { const t = (a + i * 90) * rad, R = N.r * p.k * mix(F.r < 170 ? .82 : .795, .795, p.z); m.style.transform = `translate(${(W / 2 + Math.sin(t) * R).toFixed(1)}px, ${(p.y - Math.cos(t) * R).toFixed(1)}px) scale(${mix(F.r < 170 ? .4 : .64, 1, p.z).toFixed(3)})`; });
-    stops.forEach((o, n) => {
-      const d = Math.abs(s - n), whole = n === 0 || n === last;
-      o.style.opacity = calm.matches ? +(d < .5) : (1 - smooth((d - (whole ? .08 : .24)) / .16)).toFixed(3);
-      if (!whole) o.style.transform = calm.matches ? '' : `translateY(${((n - s) * 60).toFixed(1)}px)`;
-      o.classList.toggle('now', d < .42);
-    });
-    links.forEach((l, n) => { n === Math.round(s) % last ? l.setAttribute('aria-current', 'true') : l.removeAttribute('aria-current'); });
-    busy = !document.hidden && pos !== to;
-    if (busy) requestAnimationFrame(frame);
+    AIR.step(calm.matches ? 0 : dt, a - (was ?? a)); was = calm.matches ? undefined : a;
+    paint(p, a, calm.matches || t >= until);
+    // 星が止まっているあいだは、空気だけを動かす
+    if (!settled) {
+      star.style.transform = `translate(${(W / 2).toFixed(1)}px, ${p.y.toFixed(1)}px) rotate(${a.toFixed(3)}deg) scale(${p.k.toFixed(4)})`;
+      root.classList.toggle('away', p.z > .12); $('cue').classList.toggle('off', s > .06);
+      months.forEach((m, i) => { const t = (a + i * 90) * rad, R = N.r * p.k * mix(F.r < 170 ? .82 : .795, .795, p.z); m.style.transform = `translate(${(W / 2 + Math.sin(t) * R).toFixed(1)}px, ${(p.y - Math.cos(t) * R).toFixed(1)}px) scale(${mix(F.r < 170 ? .4 : .64, 1, p.z).toFixed(3)})`; });
+      stops.forEach((o, n) => {
+        const d = Math.abs(s - n), whole = n === 0 || n === last;
+        o.style.opacity = calm.matches ? +(d < .5) : (1 - smooth((d - (whole ? .08 : .24)) / .16)).toFixed(3);
+        if (!whole) o.style.transform = calm.matches ? '' : `translateY(${((n - s) * 60).toFixed(1)}px)`;
+        o.classList.toggle('now', d < .42);
+      });
+      links.forEach((l, n) => { n === Math.round(s) % last ? l.setAttribute('aria-current', 'true') : l.removeAttribute('aria-current'); });
+    }
+    settled = pos === to;
+    if (!calm.matches && (!settled || t < until)) raf = requestAnimationFrame(frame);
   };
-  const wake = () => { if (!busy) { busy = true; before = 0; requestAnimationFrame(frame); } };
-  addEventListener('scroll', wake, { passive: true });
-  addEventListener('resize', () => { size(); wake(); });
-  document.addEventListener('visibilitychange', wake);
-  calm.addEventListener('change', wake);
+  const wake = () => { settled = false; if (!raf && !document.hidden) { before = 0; raf = requestAnimationFrame(frame); } };
+  const touch = (redraw = true) => { until = performance.now() + 60000; if (redraw || (!raf && !calm.matches)) wake(); };
+  addEventListener('scroll', touch, { passive: true });
+  for (const event of ['pointermove', 'pointerdown', 'keydown']) addEventListener(event, () => touch(false));
+  const resize = () => {
+    layout(); AIR.size(sky.width, sky.height, N.r * dpr / 100);
+    g.font = g2.font = `400 ${Math.min(N.arc * .7, W * .56)}px "Dela Gothic One", "Hiragino Kaku Gothic StdN", sans-serif`;
+    wake();
+  };
+  addEventListener('resize', resize);
+  const watchDpr = () => matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change', () => { watchDpr(); resize(); }, { once: true });
+  watchDpr();
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { cancelAnimationFrame(raf); raf = 0; }
+    else resize();
+  });
+  calm.addEventListener('change', touch);
   document.fonts?.ready.then(wake);
   document.addEventListener('click', (e) => {
     const l = e.target.closest('a[href^="#"]'), i = l ? stops.indexOf(document.querySelector(l.hash)) : -1;
     if (i < 0) return;
     e.preventDefault();
     // 終わりの全景は、はじめの全景と同じ向き。そのまま入れ替えて、ちがう旅でもう 1 周する
-    if (l.id === 'again') { scrollTo({ top: 0, behavior: 'instant' }); pos = 0; omakase(); wake(); } else goTo(i, 'smooth');
+    if (l.id === 'again') { scrollTo({ top: 0, behavior: 'instant' }); pos = 0; was = undefined; omakase(); } else goTo(i, 'smooth');
   });
   document.addEventListener('focusin', (e) => {
     const i = e.target.closest('.corner') ? 0 : stops.indexOf(e.target.closest('.stop'));
     if (i >= 0 && Math.abs(goal() - i) > .3) goTo(i, 'smooth');
   });
-  size();
+  resize();
   const start = location.hash ? stops.indexOf(document.querySelector(location.hash)) : -1;
   if (start > 0) goTo(start, 'auto');
-  pos = goal(); wake();
+  pos = goal(); touch();
 })();
